@@ -189,6 +189,7 @@ DWORD S_Icon_Dark_Widgets = 0;
 BOOL g_bIsDesktopRaised = FALSE;
 
 #include "utility.h"
+#include "SoundPanel.h"
 #include "Localization.h"
 #include "resource.h"
 #include "../ep_gui/resources/EPSharedResources.h"
@@ -12094,6 +12095,10 @@ DWORD Inject(BOOL bIsExplorer)
         VnPatchIAT(hMyTaskbar, "USER32.dll", "GetClientRect", TaskbarCenter_GetClientRectHook);
     VnPatchIAT(hExplorer, "SHCORE.dll", (LPCSTR)190, TaskbarCenter_SHWindowsPolicy);
     printf("Initialized taskbar centering module.\n");
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    EP_SoundPanel_Start(hModule);
+#endif
 
 
 

@@ -121,6 +121,20 @@ jobs:
             done
           fi
 
+      - name: Generate WinUI 2 C++/WinRT headers (Sound panel)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          nuget install Microsoft.UI.Xaml -Version 2.8.6 -OutputDirectory build/soundpanel_pkgs -NonInteractive
+          $winmd = Get-ChildItem -Recurse build/soundpanel_pkgs -Filter Microsoft.UI.Xaml.winmd | Select-Object -First 1
+          $cppwinrt = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter cppwinrt.exe |
+            Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName | Select-Object -Last 1
+          Write-Host "cppwinrt: $($cppwinrt.FullName)"
+          Write-Host "winmd: $($winmd.FullName)"
+          & $cppwinrt.FullName -input $winmd.FullName -reference sdk -output build/soundpanel_winrt -verbose
+          if ($LASTEXITCODE -ne 0) { throw "cppwinrt failed with $LASTEXITCODE" }
+          if (-not (Test-Path build/soundpanel_winrt/winrt/Microsoft.UI.Xaml.Controls.h)) { throw "Microsoft.UI.Xaml.Controls.h was not generated" }
+
       - name: Build ExplorerPatcher
         working-directory: ${{env.GITHUB_WORKSPACE}}
         run: |

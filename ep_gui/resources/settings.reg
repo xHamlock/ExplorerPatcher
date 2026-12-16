@@ -725,6 +725,165 @@
 ;https://github.com/valinet/ExplorerPatcher/wiki/Configure-updates
 
 
+;T %R:2401%
+;e %R:2402%
+;q
+;t %R:2403%
+[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
+;b %R:2414%
+"OpenSoundFromVolumeIcon"=dword:00000000
+[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
+;b %R:2415%
+"MiddleClickMute"=dword:00000000
+;t %R:2404%
+[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
+;c 4 %R:2416%
+;x 1 %R:2410%
+;x 2 %R:2411%
+;x 5 %R:2412%
+;x 10 %R:2413%
+"VolumeWheelStep"=dword:00000002
+[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
+;c 2 %R:2417%
+;x 0 %R:2418%
+;x 1 %R:2419%
+"MicrophoneVolumeMode"=dword:00000001
+[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
+;c 2 %R:2420%
+;x 0 %R:2421%
+;x 1 %R:2422%
+"MicrophoneVolumeRight"=dword:00000000
+[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
+;c 3 %R:2423%
+;x 0 %R:2424%
+;x 1 %R:2425%
+;x 2 %R:2426%
+"SystemVolumeRight"=dword:00000000
+[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
+;c 2 %R:2427%
+;x 0 %R:2428%
+;x 1 %R:2429%
+"SpatialSoundMenu"=dword:00000000
+[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
+;c 2 %R:2430%
+;x 0 %R:2431%
+;x 1 %R:2432%
+"SelectorShape"=dword:00000000
+[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
+;w %R:2407%
+;%R:2408%
+;%R:2409%
+"HiddenApplications"=""
+;t %R:2405%
+[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
+;c 2 %R:2433%
+;x 0 %R:2434%
+;x 1 %R:2435%
+"BrightnessMode"=dword:00000000
+[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
+;c 4 %R:2436%
+;x 1 %R:2437%
+;x 2 %R:2438%
+;x 3 %R:2439%
+;x 4 %R:2440%
+"TileRows"=dword:00000002
+[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
+;c 2 %R:2441%
+;x 0 %R:2442%
+;x 1 %R:2443%
+"TileShape"=dword:00000000
+[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
+;c 10 %R:2444%
+;x 0 %R:2445%
+;x 1 %R:2446%
+;x 2 %R:2447%
+;x 3 %R:2448%
+;x 4 %R:2449%
+;x 5 %R:2450%
+;x 6 %R:2451%
+;x 7 %R:2452%
+;x 8 %R:2453%
+;x 9 %R:2454%
+"AdditionalShortcutsShortcut1"=dword:00000001
+[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
+;c 10 %R:2455%
+;x 0 %R:2456%
+;x 1 %R:2457%
+;x 2 %R:2458%
+;x 3 %R:2459%
+;x 4 %R:2460%
+;x 5 %R:2461%
+;x 6 %R:2462%
+;x 7 %R:2463%
+;x 8 %R:2464%
+;x 9 %R:2465%
+"AdditionalShortcutsShortcut2"=dword:00000000
+[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
+;c 10 %R:2466%
+;x 0 %R:2467%
+;x 1 %R:2468%
+;x 2 %R:2469%
+;x 3 %R:2470%
+;x 4 %R:2471%
+;x 5 %R:2472%
+;x 6 %R:2473%
+;x 7 %R:2474%
+;x 8 %R:2475%
+;x 9 %R:2476%
+"AdditionalShortcutsShortcut3"=dword:00000000
+[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
+;c 10 %R:2477%
+;x 0 %R:2478%
+;x 1 %R:2479%
+;x 2 %R:2480%
+;x 3 %R:2481%
+;x 4 %R:2482%
+;x 5 %R:2483%
+;x 6 %R:2484%
+;x 7 %R:2485%
+;x 8 %R:2486%
+;x 9 %R:2487%
+"AdditionalShortcutsShortcut4"=dword:00000000
+[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
+;c 10 %R:2488%
+;x 0 %R:2489%
+;x 1 %R:2490%
+;x 2 %R:2491%
+;x 3 %R:2492%
+;x 4 %R:2493%
+;x 5 %R:2494%
+;x 6 %R:2495%
+;x 7 %R:2496%
+;x 8 %R:2497%
+;x 9 %R:2498%
+"AdditionalShortcutsShortcut5"=dword:00000000
+;t %R:2406%
+[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
+;b %R:2499%
+"MixerQuick"=dword:00000000
+[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
+;b %R:2500%
+"MixerSound"=dword:00000000
+[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
+;b %R:2501%
+"VolumeTaskbar"=dword:00000000
+[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
+;b %R:2502%
+"VolumeQuick"=dword:00000000
+[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
+;b %R:2503%
+"VolumeSound"=dword:00000000
+[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
+;b %R:2504%
+"VolumeApps"=dword:00000000
+[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
+;b %R:2505%
+"EthernetTaskbar"=dword:00000000
+[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
+;b %R:2506%
+"GearSound"=dword:00000000
+
+
 ;T %R:1901%
 ;e %R:1902%
 ;y %R:1903% 🡕

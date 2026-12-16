@@ -140,7 +140,7 @@ jobs:
       - name: Build ExplorerPatcher
         working-directory: ${{env.GITHUB_WORKSPACE}}
         run: |
-          msbuild /m /p:Configuration=${{env.BUILD_CONFIGURATION}} build.proj
+          msbuild /m /nologo /clp:ErrorsOnly /p:Configuration=${{env.BUILD_CONFIGURATION}} build.proj
 
       - name: Generate dxgi.dll
         shell: bash

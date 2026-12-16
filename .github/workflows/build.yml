@@ -121,7 +121,7 @@ jobs:
             done
           fi
 
-           - name: Generate WinUI 2 C++/WinRT headers (Sound panel)
+      - name: Generate WinUI 2 C++/WinRT headers (Sound panel)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'

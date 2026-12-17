@@ -339,7 +339,7 @@
     <ClCompile Include="SoundPanelMod.cpp">
     <ExcludedFromBuild Condition="'$(Platform)'!='x64'">true</ExcludedFromBuild>
       <AdditionalIncludeDirectories>$(ProjectDir);$(SolutionDir)build\soundpanel_winrt;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;_SILENCE_ALL_CXX20_DEPRECATION_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>NOMINMAX;WIN32_LEAN_AND_MEAN;_SILENCE_ALL_CXX20_DEPRECATION_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalOptions>/utf-8 /bigobj /EHsc /Zc:__cplusplus /wd4244 /wd4267 /wd4100 /wd4505 /wd5030 /wd4996 %(AdditionalOptions)</AdditionalOptions>
       <SDLCheck>false</SDLCheck>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>

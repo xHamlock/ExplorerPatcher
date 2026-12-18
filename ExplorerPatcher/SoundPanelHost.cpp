@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <shlobj.h>
 #include <shlwapi.h>
+#include <tlhelp32.h>
 
 #include <atomic>
 #include <string>
@@ -182,7 +183,34 @@ bool InjectHost(HOOKPROC proc, HMODULE module, DWORD pid, DWORD tid) {
   return done;
 }
 
+// A ShellHost.exe that was injected by an earlier explorer.exe session (or an older build of this
+// DLL) keeps running its old, pinned copy of the code. Restart it once at start-up: Windows
+// brings ShellHost back by itself and the new copy is injected into the fresh process.
+void RestartInjectedHosts() {
+  HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (snapshot == INVALID_HANDLE_VALUE)
+    return;
+  DWORD session = 0, mySession = 0;
+  ProcessIdToSessionId(GetCurrentProcessId(), &mySession);
+  PROCESSENTRY32W entry{sizeof(entry)};
+  for (BOOL ok = Process32FirstW(snapshot, &entry); ok; ok = Process32NextW(snapshot, &entry)) {
+    if (_wcsicmp(entry.szExeFile, L"ShellHost.exe"))
+      continue;
+    if (!ProcessIdToSessionId(entry.th32ProcessID, &session) || session != mySession)
+      continue;
+    if (!HostInjected(entry.th32ProcessID))
+      continue;
+    if (HANDLE process = OpenProcess(PROCESS_TERMINATE, FALSE, entry.th32ProcessID)) {
+      Wh_Log(L"Restarting stale ShellHost %lu", entry.th32ProcessID);
+      TerminateProcess(process, 0);
+      CloseHandle(process);
+    }
+  }
+  CloseHandle(snapshot);
+}
+
 DWORD WINAPI ExplorerThread(LPVOID) {
+  RestartInjectedHosts();
   RunMod();
 
   HMODULE module = InjectionModule();
@@ -219,7 +247,7 @@ DWORD WINAPI ExplorerThread(LPVOID) {
         ++it;
       }
     }
-    Sleep(1500);
+    Sleep(700);
   }
 }
 

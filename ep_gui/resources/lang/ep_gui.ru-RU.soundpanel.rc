@@ -111,4 +111,5 @@ BEGIN
     IDS_SNDP_VOLUME_APPS            "Динамик: Приложения без звука в микшере"
     IDS_SNDP_ETHERNET_TASKBAR       "Ethernet: Панель задач"
     IDS_SNDP_GEAR_SOUND             "Шестеренка настроек: Панель «Звук»"
+    IDS_SNDP_QS_PAGE                "Быстрые настройки"
 END

@@ -539,4 +539,5 @@ BEGIN
     IDS_SNDP_VOLUME_APPS            "Speaker: Muted apps in the mixer"
     IDS_SNDP_ETHERNET_TASKBAR       "Ethernet: Taskbar"
     IDS_SNDP_GEAR_SOUND             "Settings gear: Sound panel"
+    IDS_SNDP_QS_PAGE                "Quick Settings"
 END

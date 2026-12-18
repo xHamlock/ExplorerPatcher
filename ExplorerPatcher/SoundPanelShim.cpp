@@ -27,7 +27,7 @@ HMODULE g_self = nullptr;
 
 const WCHAR kSettingsKey[] = L"Software\\ExplorerPatcher\\SoundPanel";
 const WCHAR kStateKey[] = L"Software\\ExplorerPatcher\\SoundPanelState";
-const WCHAR kSymCacheKey[] = L"Software\\ExplorerPatcher\\SoundPanelSymCache";
+const WCHAR kSymCacheKey[] = L"Software\\ExplorerPatcher\\SoundPanelSymCache2";
 
 bool ReadDword(PCWSTR subkey, PCWSTR name, DWORD *out) {
   DWORD size = sizeof(DWORD);
@@ -361,21 +361,43 @@ bool EnsurePdb(const CodeViewInfo &cv, std::wstring &outPath) {
   return true;
 }
 
+// Windhawk names symbols as the 64-bit undecorator prints them without "__ptr64" and with
+// slightly different spacing, so both sides are compared in a normalised form.
+std::wstring NormalizeName(const WCHAR *name) {
+  std::wstring result;
+  for (const WCHAR *p = name; *p; ++p) {
+    if (*p == L' ' || *p == L'\t')
+      continue;
+    if (*p == L'_' && !wcsncmp(p, L"__ptr64", 7)) {
+      p += 6;
+      continue;
+    }
+    result.push_back(*p);
+  }
+  return result;
+}
+
 struct EnumContext {
   std::unordered_map<std::wstring, DWORD> *wanted;
+  std::unordered_map<std::wstring, std::wstring> *index; // normalised -> original name
   size_t remaining;
   DWORD64 base;
+  size_t scanned;
 };
 
 BOOL CALLBACK EnumSymbol(PSYMBOL_INFOW info, ULONG, PVOID param) {
   auto *ctx = static_cast<EnumContext *>(param);
+  ++ctx->scanned;
   WCHAR undecorated[2048];
   const WCHAR *name = info->Name;
   if (name[0] == L'?') {
     if (UnDecorateSymbolNameW(name, undecorated, _countof(undecorated), UNDNAME_COMPLETE))
       name = undecorated;
   }
-  auto it = ctx->wanted->find(name);
+  auto found = ctx->index->find(NormalizeName(name));
+  if (found == ctx->index->end())
+    return TRUE;
+  auto it = ctx->wanted->find(found->second);
   if (it != ctx->wanted->end() && it->second == kUnknown) {
     it->second = (DWORD)(info->Address - ctx->base);
     if (--ctx->remaining == 0)
@@ -398,11 +420,17 @@ bool ResolveFromPdb(const std::wstring &pdbPath, std::unordered_map<std::wstring
     DWORD64 loaded = SymLoadModuleExW(process, nullptr, pdbPath.c_str(), nullptr, base, 0x7fffffff,
                                       nullptr, 0);
     if (loaded) {
-      EnumContext ctx{&wanted, 0, loaded};
-      for (auto &kv : wanted)
-        if (kv.second == kUnknown)
+      std::unordered_map<std::wstring, std::wstring> index;
+      EnumContext ctx{&wanted, &index, 0, loaded, 0};
+      for (auto &kv : wanted) {
+        if (kv.second == kUnknown) {
           ++ctx.remaining;
+          index.emplace(NormalizeName(kv.first.c_str()), kv.first);
+        }
+      }
       SymEnumSymbolsW(process, loaded, L"*", EnumSymbol, &ctx);
+      Wh_Log(L"PDB scanned: %zu symbols, %zu of the requested ones still unresolved", ctx.scanned,
+             ctx.remaining);
       SymUnloadModule64(process, loaded);
       ok = true;
     } else {

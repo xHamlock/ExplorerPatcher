@@ -48,7 +48,7 @@ DWORD WINAPI SettingsWatcher(LPVOID) {
 
 void RunMod() {
   try {
-    Wh_Log(L"Starting the mod");
+    Wh_Log(L"Starting the mod (build %hs %hs)", __DATE__, __TIME__);
     BOOL ok = Wh_ModInit();
     Wh_Log(L"Wh_ModInit returned %d", ok);
     if (ok) {

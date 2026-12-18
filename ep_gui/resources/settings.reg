@@ -774,7 +774,7 @@
 ;%R:2408%
 ;%R:2409%
 "HiddenApplications"=""
-;t %R:2405%
+;T %R:2507%
 [HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
 ;c 2 %R:2433%
 ;x 0 %R:2434%

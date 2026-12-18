@@ -52,6 +52,9 @@ void RunMod() {
     BOOL ok = Wh_ModInit();
     Wh_Log(L"Wh_ModInit returned %d", ok);
     if (ok) {
+      // Windhawk applies the hooks queued in Wh_ModInit as soon as it returns; the mod relies on it.
+      BOOL applied = Wh_ApplyHookOperations();
+      Wh_Log(L"Hooks applied after init: %d", applied);
       Wh_ModAfterInit();
       HANDLE watcher = CreateThread(nullptr, 0, SettingsWatcher, nullptr, 0, nullptr);
       if (watcher)

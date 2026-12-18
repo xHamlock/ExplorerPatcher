@@ -230,24 +230,21 @@ BOOL Wh_ApplyHookOperations() {
     g_pending.clear();
     return FALSE;
   }
-  bool ok = true;
+  size_t attached = 0, failed = 0;
   for (auto &hook : g_pending) {
     hr = SlimDetoursAttach(hook.original, hook.hook);
     if (FAILED(hr)) {
       Wh_Log(L"SlimDetoursAttach(%p) failed: 0x%08X", hook.target, (unsigned)hr);
-      ok = false;
+      ++failed;
+    } else {
+      ++attached;
     }
   }
-  if (ok)
-    hr = SlimDetoursTransactionCommit();
-  else
-    hr = SlimDetoursTransactionAbort();
+  // Commit whatever attached, like Windhawk, which does not roll everything back for one miss.
+  hr = SlimDetoursTransactionCommit();
+  Wh_Log(L"Hooks: %zu attached, %zu failed, commit 0x%08X", attached, failed, (unsigned)hr);
   g_pending.clear();
-  if (FAILED(hr)) {
-    Wh_Log(L"SlimDetours commit/abort failed: 0x%08X", (unsigned)hr);
-    return FALSE;
-  }
-  return ok ? TRUE : FALSE;
+  return (FAILED(hr) || failed) ? FALSE : TRUE;
 }
 
 // ---------------------------------------------------------------- symbols

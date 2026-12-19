@@ -124,7 +124,9 @@ void Paint(HWND window) {
     DeleteObject(brush);
   }
   int width = rc.right - rc.left;
-  int size = std::clamp((width - 6) / 2, 10, 16);
+  int half = width / 2;
+  // Each glyph gets its own half of the button, so they can never overlap.
+  int size = std::clamp(half - 2, 9, 16);
   if (!g_font || g_fontSize != size) {
     if (g_font)
       DeleteObject(g_font);
@@ -140,8 +142,13 @@ void Paint(HWND window) {
   HGDIOBJ old = g_font ? SelectObject(dc, g_font) : nullptr;
   SetBkMode(dc, TRANSPARENT);
   SetTextColor(dc, text);
-  WCHAR glyphs[3] = {g_network, kVolume, 0};
-  DrawTextW(dc, glyphs, 2, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP);
+  const UINT flags = DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP;
+  RECT leftHalf{rc.left, rc.top, rc.left + half, rc.bottom};
+  RECT rightHalf{rc.left + half, rc.top, rc.right, rc.bottom};
+  WCHAR network[2] = {g_network, 0};
+  WCHAR volume[2] = {kVolume, 0};
+  DrawTextW(dc, network, 1, &leftHalf, flags);
+  DrawTextW(dc, volume, 1, &rightHalf, flags);
   if (old)
     SelectObject(dc, old);
   EndPaint(window, &ps);

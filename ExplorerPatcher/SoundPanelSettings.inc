@@ -23,3 +23,4 @@
     {L"alternativeIcons.volume.apps", L"VolumeApps", 0, 0, {}},
     {L"alternativeIcons.ethernet.taskbar", L"EthernetTaskbar", 0, 0, {}},
     {L"alternativeIcons.gear.sound", L"GearSound", 0, 0, {}},
+    {L"quickSettings.hideSoundButton", L"HideSoundButton", 0, 0, {}},

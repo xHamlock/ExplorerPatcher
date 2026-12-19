@@ -1840,6 +1840,7 @@ struct ModSettings {
   int quickActionRows = 2;
   sound::QuickShortcutSlots quickShortcuts{};
   bool quickSoundAccess = true, trayMiddleClickMute = false;
+  bool hideSoundButton = false; // EP: hide the Sound-page button next to the footer gear
   int volumeWheelStep = 2;
   bool altQuickMixer = true, altSoundMixer = true, altTrayVolume = true,
        altTrayEthernet = true, altQuickVolume = true, altSoundVolume = true,
@@ -9508,6 +9509,7 @@ class QuickPage {
       }
       // Right edge of the button 4 DIP before the left edge of the gear.
       l2.Margin({0, 0, std::max(0., footer.ActualWidth() - bounds.X + 4), 0});
+      l2.Visibility(settings_.hideSoundButton ? X::Visibility::Collapsed : X::Visibility::Visible);
     } catch (...) {
       Wh_Log(L"QuickMixerFooterError %08X", winrt::to_hresult());
     }
@@ -10444,6 +10446,9 @@ public:
       if (auto l1 = Named(view_, L"L1Grid").try_as<C::Grid>())
         TileShape(l1);
     }
+    if (quickMixerButton_ && previous.hideSoundButton != next.hideSoundButton)
+      quickMixerButton_.Visibility(next.hideSoundButton ? X::Visibility::Collapsed
+                                                        : X::Visibility::Visible);
     if (quickMixerButton_ && previous.altQuickMixer != next.altQuickMixer)
       quickMixerButton_.Content(next.altQuickMixer ? IInspectable(Icon(L"sliders-horizontal"))
                                                  : originalMixerIcon_);
@@ -11400,6 +11405,7 @@ namespace native {
 inline ModSettings ReadPanelSettings(auto readInt, auto readString) {
   ModSettings settings;
   settings.quickSoundAccess = readInt(L"taskbar.openSoundFromVolumeIcon") != 0;
+  settings.hideSoundButton = readInt(L"quickSettings.hideSoundButton") != 0;
   settings.trayMiddleClickMute = readInt(L"taskbar.middleClickMute") != 0;
   settings.volumeWheelStep = sound::VolumeWheelStep(readInt(L"sound.volumeWheelStep"));
   settings.brightnessEnabled = readString(L"quickSettings.brightnessMode") != L"disabled";

@@ -1703,6 +1703,52 @@ public:
   Audio(Audio const &) = delete;
   Audio &operator=(Audio const &) = delete;
   ~Audio() { Stop(); }
+  // For the Quick Settings header picker: synchronous, short-lived COM objects, no worker needed.
+  static std::vector<Device> ListOutputDevices() {
+    winrt::com_ptr<IMMDeviceEnumerator> enumerator;
+    winrt::check_hresult(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr,
+                                          CLSCTX_INPROC_SERVER, __uuidof(IMMDeviceEnumerator),
+                                          enumerator.put_void()));
+    winrt::com_ptr<IMMDevice> current;
+    enumerator->GetDefaultAudioEndpoint(eRender, eMultimedia, current.put());
+    auto currentId = Id(current.get());
+    winrt::com_ptr<IMMDeviceCollection> devices;
+    winrt::check_hresult(enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, devices.put()));
+    UINT count = 0;
+    winrt::check_hresult(devices->GetCount(&count));
+    std::vector<Device> result;
+    for (UINT i = 0; i < count; i++) {
+      winrt::com_ptr<IMMDevice> device;
+      if (FAILED(devices->Item(i, device.put())))
+        continue;
+      Device item;
+      item.id = Id(device.get());
+      item.name = Friendly(device.get());
+      item.current = item.id == currentId;
+      result.push_back(std::move(item));
+    }
+    return result;
+  }
+  static void SetDefaultOutput(std::wstring const &id) {
+    const CLSID clsid = {
+        0x870af99c, 0x171d, 0x4f9e, {0xaf, 0x0d, 0xe6, 0x3d, 0xf4, 0x0c, 0x2b, 0xc9}};
+    const IID iid = {0xf8679f50, 0x850a, 0x41cf, {0x9c, 0x72, 0x43, 0x0f, 0x29, 0x02, 0x90, 0xc8}};
+    winrt::com_ptr<Policy> policy;
+    winrt::check_hresult(
+        CoCreateInstance(clsid, nullptr, CLSCTX_INPROC_SERVER, iid, policy.put_void()));
+    winrt::com_ptr<IMMDeviceEnumerator> enumerator;
+    winrt::check_hresult(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr,
+                                          CLSCTX_INPROC_SERVER, __uuidof(IMMDeviceEnumerator),
+                                          enumerator.put_void()));
+    winrt::com_ptr<IMMDevice> selected;
+    winrt::check_hresult(enumerator->GetDevice(id.c_str(), selected.put()));
+    EDataFlow flow;
+    winrt::check_hresult(selected.as<IMMEndpoint>()->GetDataFlow(&flow));
+    if (flow != eRender)
+      throw winrt::hresult_error(E_INVALIDARG);
+    for (auto role : {eConsole, eMultimedia, eCommunications})
+      winrt::check_hresult(policy->SetDefaultEndpoint(id.c_str(), role));
+  }
   void Start(std::function<void()> publish, bool inputVolumeEnabled = false) {
     publish_ = std::move(publish);
     {
@@ -1841,6 +1887,7 @@ struct ModSettings {
   sound::QuickShortcutSlots quickShortcuts{};
   bool quickSoundAccess = true, trayMiddleClickMute = false;
   bool hideSoundButton = false; // EP: hide the Sound-page button next to the footer gear
+  bool headerOutputPicker = false; // EP: output-device picker in place of the "Settings" header
   int volumeWheelStep = 2;
   bool altQuickMixer = true, altSoundMixer = true, altTrayVolume = true,
        altTrayEthernet = true, altQuickVolume = true, altSoundVolume = true,
@@ -8101,6 +8148,14 @@ class QuickPage {
   std::vector<sound::QuickShortcut> visibleShortcuts_;
   std::map<sound::QuickShortcut, C::Button> shortcutButtons_;
   C::Button title_{nullptr};
+  // Output-device picker shown in the header row in place of the "Settings" title.
+  C::Button outputButton_{nullptr};
+  C::TextBlock outputLabel_{nullptr};
+  C::ListView outputList_{nullptr};
+  C::Flyout outputFlyout_{nullptr};
+  X::DispatcherTimer outputTimer_{nullptr};
+  std::wstring outputSignature_;
+  bool outputOpen_ = false;
   winrt::weak_ref<C::Button> nativeSettings_;
   HWND host_ = nullptr;
   std::unique_ptr<Ddc> ddc_;
@@ -8344,6 +8399,179 @@ class QuickPage {
     Set(button, X::FrameworkElement::VerticalAlignmentProperty(),
         winrt::box_value(X::VerticalAlignment::Center));
   }
+  void RefreshHeaderOutput() {
+    if (!outputList_ || !outputLabel_)
+      return;
+    std::vector<sound::Device> devices;
+    try {
+      devices = sound::Audio::ListOutputDevices();
+    } catch (...) {
+      return;
+    }
+    std::wstring signature;
+    for (auto const &device : devices)
+      signature += device.id + L"\n" + device.name + L"\n";
+    if (signature != outputSignature_ && !outputOpen_) {
+      outputList_.Items().Clear();
+      for (auto const &device : devices) {
+        C::ListViewItem item;
+        item.Tag(winrt::box_value(device.id));
+        auto grid = Grid(L"16,*");
+        grid.Tag(winrt::box_value(device.id));
+        auto icon = SymbolGlyph(view_, 0xe7f5, FittedGlyphSize(view_));
+        icon.Margin({});
+        grid.Children().Append(icon);
+        C::TextBlock text;
+        text.Text(device.name);
+        text.FontSize(14);
+        text.TextTrimming(X::TextTrimming::CharacterEllipsis);
+        text.TextWrapping(X::TextWrapping::NoWrap);
+        text.VerticalAlignment(X::VerticalAlignment::Center);
+        text.Margin({8, 0, 0, 0});
+        C::Grid::SetColumn(text, 1);
+        grid.Children().Append(text);
+        item.Content(grid);
+        outputList_.Items().Append(item);
+      }
+      outputSignature_ = signature;
+    }
+    C::ListViewItem selected{nullptr};
+    winrt::hstring label = sound::Text(L"No output device", L"Нет устройства вывода",
+                                       L"Sin dispositivo de salida", L"Kein Ausgabegerät",
+                                       L"Nenhum dispositivo de saída", L"无输出设备");
+    for (auto const &device : devices)
+      if (device.current) {
+        label = winrt::hstring(device.name);
+        for (auto const &entry : outputList_.Items())
+          if (auto item = entry.try_as<C::ListViewItem>();
+              item && String(item.Tag()) == device.id) {
+            selected = item;
+            break;
+          }
+        break;
+      }
+    if (outputLabel_.Text() != label)
+      outputLabel_.Text(label);
+    if (outputList_.SelectedItem() != selected)
+      outputList_.SelectedItem(selected);
+    if (outputButton_)
+      outputButton_.IsEnabled(!devices.empty());
+  }
+  void ChooseHeaderOutput(C::ItemClickEventArgs const &args) noexcept {
+    try {
+      std::wstring id;
+      if (auto element = args.ClickedItem().try_as<X::FrameworkElement>())
+        id = String(element.Tag());
+      if (id.empty())
+        throw winrt::hresult_error(E_INVALIDARG, L"Clicked output device has no endpoint ID");
+      sound::Audio::SetDefaultOutput(id);
+      if (outputFlyout_)
+        outputFlyout_.Hide();
+      outputSignature_.clear();
+      RefreshHeaderOutput();
+    } catch (...) {
+      auto error = winrt::to_hresult();
+      Wh_Log(L"Output device selection: %08X", error);
+    }
+  }
+  void HeaderOutputPicker(C::Grid const &row) {
+    outputButton_ = C::Button();
+    outputButton_.Height(32);
+    outputButton_.MinHeight(32);
+    outputButton_.MinWidth(0);
+    outputButton_.Padding({7, 0, 7, 0});
+    outputButton_.Margin({-4, 0, 8, 0});
+    outputButton_.VerticalAlignment(X::VerticalAlignment::Center);
+    outputButton_.HorizontalAlignment(X::HorizontalAlignment::Stretch);
+    outputButton_.HorizontalContentAlignment(X::HorizontalAlignment::Stretch);
+    outputButton_.VerticalContentAlignment(X::VerticalAlignment::Center);
+    X::Automation::AutomationProperties::SetName(
+        outputButton_, sound::Text(L"Output device", L"Устройство вывода", L"Dispositivo de salida",
+                                   L"Ausgabegerät", L"Dispositivo de saída", L"输出设备"));
+    auto content = Grid(L"17,*,12");
+    content.VerticalAlignment(X::VerticalAlignment::Center);
+    auto icon = SymbolGlyph(view_, 0xe7f5, FittedGlyphSize(view_));
+    icon.Margin({});
+    content.Children().Append(icon);
+    outputLabel_ = C::TextBlock();
+    outputLabel_.FontSize(14);
+    outputLabel_.TextTrimming(X::TextTrimming::CharacterEllipsis);
+    outputLabel_.TextWrapping(X::TextWrapping::NoWrap);
+    outputLabel_.VerticalAlignment(X::VerticalAlignment::Center);
+    outputLabel_.Margin({8, 0, 8, 0});
+    if (auto native = Named(view_, L"TitleText").try_as<C::TextBlock>())
+      outputLabel_.FontFamily(native.FontFamily());
+    C::Grid::SetColumn(outputLabel_, 1);
+    content.Children().Append(outputLabel_);
+    auto arrow = SymbolGlyph(view_, 0xe70d, 12);
+    C::Grid::SetColumn(arrow, 2);
+    content.Children().Append(arrow);
+    outputButton_.Content(content);
+
+    outputFlyout_ = C::Flyout();
+    outputFlyout_.Placement(P::FlyoutPlacementMode::Bottom);
+    outputButton_.Flyout(outputFlyout_);
+    auto presenterStyle = X::Style(winrt::xaml_typename<C::FlyoutPresenter>());
+    presenterStyle.Setters().Append(
+        X::Setter(C::Control::PaddingProperty(), winrt::box_value(X::Thickness{4, 4, 4, 4})));
+    presenterStyle.Setters().Append(
+        X::Setter(X::FrameworkElement::MinWidthProperty(), winrt::box_value(0.)));
+    presenterStyle.Setters().Append(X::Setter(C::Control::CornerRadiusProperty(),
+                                              winrt::box_value(X::CornerRadius{8, 8, 8, 8})));
+    outputFlyout_.FlyoutPresenterStyle(presenterStyle);
+
+    outputList_ = C::ListView();
+    outputList_.SelectionMode(C::ListViewSelectionMode::Single);
+    outputList_.IsItemClickEnabled(true);
+    outputList_.MaxHeight(300);
+    C::ScrollViewer::SetHorizontalScrollBarVisibility(outputList_, C::ScrollBarVisibility::Disabled);
+    outputFlyout_.Content(outputList_);
+    Keep(outputFlyout_.Opening(winrt::auto_revoke, [this](auto &&, auto &&) {
+      outputOpen_ = false;
+      RefreshHeaderOutput();
+      outputOpen_ = true;
+      if (outputButton_ && outputList_)
+        outputList_.Width(std::max(180., outputButton_.ActualWidth() - 8));
+    }));
+    Keep(outputFlyout_.Closed(winrt::auto_revoke, [this](auto &&, auto &&) { outputOpen_ = false; }));
+    Keep(outputList_.ItemClick(
+        winrt::auto_revoke,
+        [this](auto &&, C::ItemClickEventArgs const &args) { ChooseHeaderOutput(args); }));
+
+    // Replace the "Settings" title: it stays in the tree but collapsed.
+    if (title_)
+      title_.Visibility(X::Visibility::Collapsed);
+    C::Grid::SetColumn(outputButton_, 0);
+    C::Grid::SetColumnSpan(outputButton_, 2);
+    row.Children().Append(outputButton_);
+
+    outputSignature_.clear();
+    outputOpen_ = false;
+    RefreshHeaderOutput();
+    // Devices come and go while the panel is closed: keep the label current.
+    outputTimer_ = X::DispatcherTimer();
+    outputTimer_.Interval(std::chrono::milliseconds(2000));
+    Keep(outputTimer_.Tick(winrt::auto_revoke, [this](auto &&, auto &&) {
+      try {
+        if (outputButton_ && outputButton_.IsLoaded() && !outputOpen_)
+          RefreshHeaderOutput();
+      } catch (...) {
+      }
+    }));
+    outputTimer_.Start();
+    revoke_.push_back([this] {
+      if (outputTimer_)
+        outputTimer_.Stop();
+      outputTimer_ = nullptr;
+      if (outputFlyout_)
+        outputFlyout_.Hide();
+      outputButton_ = nullptr;
+      outputLabel_ = nullptr;
+      outputList_ = nullptr;
+      outputFlyout_ = nullptr;
+      outputSignature_.clear();
+    });
+  }
   C::Grid SettingsRow() {
     // 38 DIP steps: 5.6 + 38.4 lands on whole pixels at 125% (7 + 48 px).
     auto row = Grid(L"Auto,*,Auto");
@@ -8389,6 +8617,8 @@ class QuickPage {
     NightButton();
     shortcutButtons_.clear();
     visibleShortcuts_.clear();
+    if (settings_.headerOutputPicker)
+      HeaderOutputPicker(row);
     settingsRow_ = row;
     return row;
   }
@@ -10436,7 +10666,8 @@ public:
   bool ApplySettings(ModSettings const &next) {
     if (settings_.brightnessEnabled != next.brightnessEnabled ||
         settings_.quickActionRows != next.quickActionRows ||
-        settings_.quickShortcuts != next.quickShortcuts)
+        settings_.quickShortcuts != next.quickShortcuts ||
+        settings_.headerOutputPicker != next.headerOutputPicker)
       return false;
     auto previous = std::exchange(settings_, next);
     if (previous.pillQuickTiles != next.pillQuickTiles) {
@@ -11406,6 +11637,7 @@ inline ModSettings ReadPanelSettings(auto readInt, auto readString) {
   ModSettings settings;
   settings.quickSoundAccess = readInt(L"taskbar.openSoundFromVolumeIcon") != 0;
   settings.hideSoundButton = readInt(L"quickSettings.hideSoundButton") != 0;
+  settings.headerOutputPicker = readInt(L"quickSettings.headerOutputPicker") != 0;
   settings.trayMiddleClickMute = readInt(L"taskbar.middleClickMute") != 0;
   settings.volumeWheelStep = sound::VolumeWheelStep(readInt(L"sound.volumeWheelStep"));
   settings.brightnessEnabled = readString(L"quickSettings.brightnessMode") != L"disabled";

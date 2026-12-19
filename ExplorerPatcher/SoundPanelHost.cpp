@@ -212,6 +212,7 @@ void RestartInjectedHosts() {
 DWORD WINAPI ExplorerThread(LPVOID) {
   RestartInjectedHosts();
   RunMod();
+  EP_SoundPanel_StartCcButton();
 
   HMODULE module = InjectionModule();
   HOOKPROC proc = module ? reinterpret_cast<HOOKPROC>(GetProcAddress(module, "EP_SoundPanel_HostHookProc"))

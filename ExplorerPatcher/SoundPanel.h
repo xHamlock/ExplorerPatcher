@@ -10,6 +10,9 @@ extern "C"
     // explorer.exe and keeps it injected into ShellHost.exe. x64 only. Safe to call more than once.
     void EP_SoundPanel_Start(HMODULE hSelf);
 
+    // Replaces the gear on the Control Center button with network + volume glyphs.
+    void EP_SoundPanel_StartCcButton(void);
+
 #ifdef __cplusplus
 }
 #endif

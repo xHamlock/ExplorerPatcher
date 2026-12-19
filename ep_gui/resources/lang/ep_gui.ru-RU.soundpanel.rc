@@ -113,4 +113,5 @@ BEGIN
     IDS_SNDP_GEAR_SOUND             "Шестеренка настроек: Панель «Звук»"
     IDS_SNDP_QS_PAGE                "Быстрые настройки"
     IDS_SNDP_HIDE_SOUND_BUTTON      "Скрыть кнопку страницы «Звук» рядом с шестерёнкой"
+    IDS_SNDP_CC_BUTTON_ICON         "Значки сети и звука на кнопке «Параметры» вместо шестерёнки"
 END

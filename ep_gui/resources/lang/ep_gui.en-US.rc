@@ -541,4 +541,5 @@ BEGIN
     IDS_SNDP_GEAR_SOUND             "Settings gear: Sound panel"
     IDS_SNDP_QS_PAGE                "Quick Settings"
     IDS_SNDP_HIDE_SOUND_BUTTON      "Hide the Sound page button next to the settings gear"
+    IDS_SNDP_CC_BUTTON_ICON         "Network and sound icons on the Control Center button instead of the gear"
 END

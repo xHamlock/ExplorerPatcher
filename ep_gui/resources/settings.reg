@@ -776,6 +776,9 @@
 "HiddenApplications"=""
 ;T %R:2507%
 [HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
+;b %R:2508%
+"HideSoundButton"=dword:00000000
+[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
 ;c 2 %R:2433%
 ;x 0 %R:2434%
 ;x 1 %R:2435%
@@ -857,33 +860,6 @@
 ;x 8 %R:2497%
 ;x 9 %R:2498%
 "AdditionalShortcutsShortcut5"=dword:00000000
-;t %R:2406%
-[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
-;b %R:2499%
-"MixerQuick"=dword:00000000
-[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
-;b %R:2500%
-"MixerSound"=dword:00000000
-[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
-;b %R:2501%
-"VolumeTaskbar"=dword:00000000
-[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
-;b %R:2502%
-"VolumeQuick"=dword:00000000
-[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
-;b %R:2503%
-"VolumeSound"=dword:00000000
-[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
-;b %R:2504%
-"VolumeApps"=dword:00000000
-[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
-;b %R:2505%
-"EthernetTaskbar"=dword:00000000
-[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
-;b %R:2506%
-"GearSound"=dword:00000000
-
-
 ;T %R:1901%
 ;e %R:1902%
 ;y %R:1903% 🡕

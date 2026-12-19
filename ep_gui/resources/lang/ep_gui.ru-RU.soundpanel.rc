@@ -112,4 +112,5 @@ BEGIN
     IDS_SNDP_ETHERNET_TASKBAR       "Ethernet: Панель задач"
     IDS_SNDP_GEAR_SOUND             "Шестеренка настроек: Панель «Звук»"
     IDS_SNDP_QS_PAGE                "Быстрые настройки"
+    IDS_SNDP_HIDE_SOUND_BUTTON      "Скрыть кнопку страницы «Звук» рядом с шестерёнкой"
 END

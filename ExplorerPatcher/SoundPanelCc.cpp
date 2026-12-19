@@ -1,6 +1,8 @@
-// The Control Center ("Settings") button of the Windows 10 style taskbar is drawn by explorer.exe
-// itself as a single Segoe MDL2 gear glyph (U+E713). Draw network + volume glyphs there instead,
-// like the Windows 11 Quick Settings button. x64 only, explorer.exe only.
+// The Control Center ("Settings") button of the Windows 10 style taskbar is a native explorer.exe
+// window (class "ControlCenterButton") whose gear is not drawn through any API that can be
+// substituted reliably. Instead, a small click-through layered window is kept exactly on top of
+// the button and paints the Windows 11 style network + volume glyphs; the native button below
+// still receives every click. x64 only, explorer.exe only.
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -9,44 +11,37 @@
 #include <windows.h>
 #include <iphlpapi.h>
 
-#include <string>
+#include <algorithm>
 #include <vector>
 
 #include "SoundPanel.h"
 #include "windhawk_utils.h"
 
 #pragma comment(lib, "iphlpapi.lib")
+#pragma comment(lib, "gdi32.lib")
+#pragma comment(lib, "user32.lib")
 
 namespace {
 
-constexpr WCHAR kGear = 0xE713;
 constexpr WCHAR kWifi = 0xE701;
 constexpr WCHAR kEthernet = 0xE839;
 constexpr WCHAR kVolume = 0xE767;
-constexpr double kFontScale = 0.74;
+const WCHAR kClass[] = L"ExplorerPatcherSoundPanelCcOverlay";
+constexpr UINT_PTR kTimer = 1;
 
-using ExtTextOutW_t = BOOL(WINAPI *)(HDC, int, int, UINT, const RECT *, LPCWSTR, UINT, const INT *);
-using TextOutW_t = BOOL(WINAPI *)(HDC, int, int, LPCWSTR, int);
-using DrawTextW_t = int(WINAPI *)(HDC, LPCWSTR, int, LPRECT, UINT);
-using DrawTextExW_t = int(WINAPI *)(HDC, LPWSTR, int, LPRECT, UINT, LPDRAWTEXTPARAMS);
-
-ExtTextOutW_t g_ExtTextOutW = nullptr;
-TextOutW_t g_TextOutW = nullptr;
-DrawTextW_t g_DrawTextW = nullptr;
-DrawTextExW_t g_DrawTextExW = nullptr;
-
+HWND g_overlay = nullptr;
+HWND g_tray = nullptr;
+HWND g_button = nullptr;
+RECT g_rect{};
+COLORREF g_bg = RGB(32, 32, 32);
+bool g_hover = false, g_pressed = false;
+WCHAR g_network = kEthernet;
+HFONT g_font = nullptr;
+int g_fontSize = 0;
 LONG g_logged = 0;
-
-bool Enabled() { return Wh_GetIntSetting(L"taskbar.ccButtonIcon") != 0; }
+ULONGLONG g_networkChecked = 0, g_colorSampled = 0;
 
 bool IsWifiOnly() {
-  static ULONGLONG checked = 0;
-  static bool wifi = false;
-  ULONGLONG now = GetTickCount64();
-  if (checked && now - checked < 5000)
-    return wifi;
-  checked = now;
-  wifi = false;
   ULONG size = 16 * 1024;
   std::vector<BYTE> buffer(size);
   auto *adapters = reinterpret_cast<IP_ADAPTER_ADDRESSES *>(buffer.data());
@@ -58,148 +53,205 @@ bool IsWifiOnly() {
     result = GetAdaptersAddresses(AF_UNSPEC, flags, nullptr, adapters, &size);
   }
   if (result != NO_ERROR)
-    return wifi;
-  bool hasWifi = false, hasEthernet = false;
+    return false;
+  bool wifi = false, ethernet = false;
   for (auto *a = adapters; a; a = a->Next) {
     if (a->OperStatus != IfOperStatusUp)
       continue;
     if (a->IfType == IF_TYPE_IEEE80211)
-      hasWifi = true;
+      wifi = true;
     else if (a->IfType == IF_TYPE_ETHERNET_CSMACD)
-      hasEthernet = true;
+      ethernet = true;
   }
-  wifi = hasWifi && !hasEthernet;
-  return wifi;
+  return wifi && !ethernet;
 }
 
-std::wstring Glyphs() {
-  std::wstring text;
-  text.push_back(IsWifiOnly() ? kWifi : kEthernet);
-  text.push_back(kVolume);
-  return text;
-}
-
-DWORD TaskbarThread() {
-  static DWORD thread = 0;
-  if (!thread) {
-    if (HWND tray = FindWindowW(L"Shell_TrayWnd", nullptr))
-      thread = GetWindowThreadProcessId(tray, nullptr);
+BOOL CALLBACK FindButtonProc(HWND window, LPARAM param) {
+  WCHAR cls[64];
+  if (GetClassNameW(window, cls, _countof(cls)) && !wcscmp(cls, L"ControlCenterButton")) {
+    *reinterpret_cast<HWND *>(param) = window;
+    return FALSE;
   }
-  return thread;
+  return TRUE;
 }
 
-bool IsGear(LPCWSTR text, int count) {
-  if (!text || text[0] != kGear)
+HWND FindButton() {
+  if (g_button && IsWindow(g_button))
+    return g_button;
+  g_button = nullptr;
+  g_tray = FindWindowW(L"Shell_TrayWnd", nullptr);
+  if (g_tray)
+    EnumChildWindows(g_tray, FindButtonProc, reinterpret_cast<LPARAM>(&g_button));
+  if (g_button && InterlockedIncrement(&g_logged) <= 3)
+    Wh_Log(L"Control Center button found: %p", g_button);
+  return g_button;
+}
+
+// The taskbar (or the overlay itself) must be what is visible at this point: when a full screen
+// window or a menu covers the button, the overlay hides.
+bool TaskbarAt(POINT pt) {
+  HWND top = WindowFromPoint(pt);
+  if (!top)
     return false;
-  return count == 1 || (count == -1 && text[1] == 0);
+  HWND root = GetAncestor(top, GA_ROOT);
+  return root == g_tray || root == g_overlay;
 }
 
-// Is this DC the Control Center button? Memory (buffered paint) DCs have no window: accept
-// them only on the taskbar thread.
-bool IsButtonDc(HDC dc, const char *api) {
-  bool match = false;
-  WCHAR cls[64] = L"";
-  HWND window = WindowFromDC(dc);
-  if (window) {
-    GetClassNameW(window, cls, _countof(cls));
-    match = !wcscmp(cls, L"ControlCenterButton");
-  } else {
-    match = GetCurrentThreadId() == TaskbarThread();
+COLORREF Blend(COLORREF base, COLORREF over, int percent) {
+  auto mix = [&](int a, int b) { return (a * (100 - percent) + b * percent) / 100; };
+  return RGB(mix(GetRValue(base), GetRValue(over)), mix(GetGValue(base), GetGValue(over)),
+             mix(GetBValue(base), GetBValue(over)));
+}
+
+bool IsDark(COLORREF color) {
+  int luma = (GetRValue(color) * 299 + GetGValue(color) * 587 + GetBValue(color) * 114) / 1000;
+  return luma < 140;
+}
+
+void Paint(HWND window) {
+  PAINTSTRUCT ps;
+  HDC dc = BeginPaint(window, &ps);
+  RECT rc;
+  GetClientRect(window, &rc);
+  COLORREF text = IsDark(g_bg) ? RGB(255, 255, 255) : RGB(0, 0, 0);
+  COLORREF fill = g_bg;
+  if (g_pressed)
+    fill = Blend(g_bg, text, 8);
+  else if (g_hover)
+    fill = Blend(g_bg, text, 14);
+  if (HBRUSH brush = CreateSolidBrush(fill)) {
+    FillRect(dc, &rc, brush);
+    DeleteObject(brush);
   }
-  if (InterlockedIncrement(&g_logged) <= 6)
-    Wh_Log(L"Gear glyph drawn via %hs: window class '%s', %s", api, window ? cls : L"(memory DC)",
-           match ? L"replaced" : L"left alone");
-  return match && Enabled();
-}
-
-struct SmallFont {
-  HDC dc;
-  HFONT old = nullptr, mine = nullptr;
-  explicit SmallFont(HDC hdc) : dc(hdc) {
-    HFONT current = static_cast<HFONT>(GetCurrentObject(hdc, OBJ_FONT));
+  int width = rc.right - rc.left;
+  int size = std::clamp((width - 6) / 2, 10, 16);
+  if (!g_font || g_fontSize != size) {
+    if (g_font)
+      DeleteObject(g_font);
     LOGFONTW lf{};
-    if (current && GetObjectW(current, sizeof(lf), &lf)) {
-      lf.lfHeight = static_cast<LONG>(lf.lfHeight * kFontScale);
-      lf.lfWidth = 0;
-      mine = CreateFontIndirectW(&lf);
-      if (mine)
-        old = static_cast<HFONT>(SelectObject(hdc, mine));
+    lf.lfHeight = -size;
+    lf.lfWeight = FW_NORMAL;
+    lf.lfQuality = ANTIALIASED_QUALITY;
+    lf.lfCharSet = DEFAULT_CHARSET;
+    wcscpy_s(lf.lfFaceName, L"Segoe Fluent Icons");
+    g_font = CreateFontIndirectW(&lf);
+    g_fontSize = size;
+  }
+  HGDIOBJ old = g_font ? SelectObject(dc, g_font) : nullptr;
+  SetBkMode(dc, TRANSPARENT);
+  SetTextColor(dc, text);
+  WCHAR glyphs[3] = {g_network, kVolume, 0};
+  DrawTextW(dc, glyphs, 2, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP);
+  if (old)
+    SelectObject(dc, old);
+  EndPaint(window, &ps);
+}
+
+void Tick() {
+  bool enabled = Wh_GetIntSetting(L"taskbar.ccButtonIcon") != 0;
+  HWND button = enabled ? FindButton() : nullptr;
+  RECT rect{};
+  bool show = button && IsWindowVisible(button) && GetWindowRect(button, &rect) &&
+              rect.right - rect.left > 8 && rect.bottom - rect.top > 8;
+  if (show) {
+    POINT center{(rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2};
+    show = TaskbarAt(center);
+  }
+  if (!show) {
+    if (IsWindowVisible(g_overlay))
+      ShowWindow(g_overlay, SW_HIDE);
+    g_hover = g_pressed = false;
+    return;
+  }
+
+  POINT cursor{};
+  GetCursorPos(&cursor);
+  bool hover = PtInRect(&rect, cursor) && TaskbarAt(cursor);
+  bool pressed = hover && (GetAsyncKeyState(VK_LBUTTON) & 0x8000);
+  bool changed = hover != g_hover || pressed != g_pressed || !EqualRect(&rect, &g_rect);
+  g_hover = hover;
+  g_pressed = pressed;
+
+  ULONGLONG now = GetTickCount64();
+  // Taskbar colour: a pixel of the bar just left of the button, outside the overlay (once a second).
+  if (!hover && (!g_colorSampled || now - g_colorSampled > 1000)) {
+    g_colorSampled = now;
+    if (HDC screen = GetDC(nullptr)) {
+      COLORREF sample = GetPixel(screen, rect.left - 2, rect.top + 1);
+      ReleaseDC(nullptr, screen);
+      if (sample != CLR_INVALID && sample != g_bg) {
+        g_bg = sample;
+        changed = true;
+      }
     }
   }
-  ~SmallFont() {
-    if (mine) {
-      SelectObject(dc, old);
-      DeleteObject(mine);
+  if (!g_networkChecked || now - g_networkChecked > 5000) {
+    g_networkChecked = now;
+    WCHAR network = IsWifiOnly() ? kWifi : kEthernet;
+    if (network != g_network) {
+      g_network = network;
+      changed = true;
     }
   }
-};
 
-BOOL WINAPI Hook_ExtTextOutW(HDC dc, int x, int y, UINT options, const RECT *rect, LPCWSTR text,
-                             UINT count, const INT *dx) {
-  if (count == 1 && IsGear(text, 1) && IsButtonDc(dc, "ExtTextOutW")) {
-    std::wstring glyphs = Glyphs();
-    SIZE original{}, replaced{};
-    GetTextExtentPoint32W(dc, text, 1, &original);
-    SmallFont font(dc);
-    GetTextExtentPoint32W(dc, glyphs.c_str(), (int)glyphs.size(), &replaced);
-    return g_ExtTextOutW(dc, x + (original.cx - replaced.cx) / 2, y + (original.cy - replaced.cy) / 2,
-                         options, rect, glyphs.c_str(), (UINT)glyphs.size(), nullptr);
-  }
-  return g_ExtTextOutW(dc, x, y, options, rect, text, count, dx);
+  bool wasVisible = IsWindowVisible(g_overlay) != FALSE;
+  g_rect = rect;
+  SetWindowPos(g_overlay, HWND_TOPMOST, rect.left, rect.top, rect.right - rect.left,
+               rect.bottom - rect.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+  if (changed || !wasVisible)
+    InvalidateRect(g_overlay, nullptr, FALSE);
 }
 
-BOOL WINAPI Hook_TextOutW(HDC dc, int x, int y, LPCWSTR text, int count) {
-  if (count == 1 && IsGear(text, 1) && IsButtonDc(dc, "TextOutW")) {
-    std::wstring glyphs = Glyphs();
-    SIZE original{}, replaced{};
-    GetTextExtentPoint32W(dc, text, 1, &original);
-    SmallFont font(dc);
-    GetTextExtentPoint32W(dc, glyphs.c_str(), (int)glyphs.size(), &replaced);
-    return g_TextOutW(dc, x + (original.cx - replaced.cx) / 2, y + (original.cy - replaced.cy) / 2,
-                      glyphs.c_str(), (int)glyphs.size());
+LRESULT CALLBACK OverlayProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+  switch (message) {
+  case WM_PAINT:
+    Paint(window);
+    return 0;
+  case WM_ERASEBKGND:
+    return 1;
+  case WM_NCHITTEST:
+    return HTTRANSPARENT;
+  case WM_MOUSEACTIVATE:
+    return MA_NOACTIVATE;
+  case WM_TIMER:
+    if (wParam == kTimer)
+      Tick();
+    return 0;
   }
-  return g_TextOutW(dc, x, y, text, count);
+  return DefWindowProcW(window, message, wParam, lParam);
 }
 
-int WINAPI Hook_DrawTextW(HDC dc, LPCWSTR text, int count, LPRECT rect, UINT format) {
-  if (rect && !(format & DT_CALCRECT) && IsGear(text, count) && IsButtonDc(dc, "DrawTextW")) {
-    std::wstring glyphs = Glyphs();
-    SmallFont font(dc);
-    return g_DrawTextW(dc, glyphs.c_str(), (int)glyphs.size(), rect, format);
+DWORD WINAPI OverlayThread(LPVOID) {
+  HINSTANCE instance = GetModuleHandleW(nullptr);
+  WNDCLASSEXW wc{sizeof(wc)};
+  wc.lpfnWndProc = OverlayProc;
+  wc.hInstance = instance;
+  wc.lpszClassName = kClass;
+  wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+  RegisterClassExW(&wc);
+  g_overlay = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE |
+                                  WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+                              kClass, L"", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, instance,
+                              nullptr);
+  if (!g_overlay) {
+    Wh_Log(L"Control Center overlay: CreateWindowEx failed (%u)", GetLastError());
+    return 0;
   }
-  return g_DrawTextW(dc, text, count, rect, format);
-}
-
-int WINAPI Hook_DrawTextExW(HDC dc, LPWSTR text, int count, LPRECT rect, UINT format,
-                            LPDRAWTEXTPARAMS params) {
-  if (rect && !(format & DT_CALCRECT) && IsGear(text, count) && IsButtonDc(dc, "DrawTextExW")) {
-    std::wstring glyphs = Glyphs();
-    SmallFont font(dc);
-    return g_DrawTextExW(dc, glyphs.data(), (int)glyphs.size(), rect, format, params);
+  SetLayeredWindowAttributes(g_overlay, 0, 255, LWA_ALPHA);
+  SetTimer(g_overlay, kTimer, 100, nullptr);
+  Wh_Log(L"Control Center button overlay started");
+  MSG msg;
+  while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+    TranslateMessage(&msg);
+    DispatchMessageW(&msg);
   }
-  return g_DrawTextExW(dc, text, count, rect, format, params);
+  return 0;
 }
 
 } // namespace
 
 extern "C" void EP_SoundPanel_StartCcButton(void) {
-  HMODULE user32 = GetModuleHandleW(L"user32.dll");
-  HMODULE gdi32 = GetModuleHandleW(L"gdi32.dll");
-  if (!user32 || !gdi32)
-    return;
-  bool ok = true;
-  ok &= Wh_SetFunctionHook(reinterpret_cast<void *>(GetProcAddress(gdi32, "ExtTextOutW")),
-                           reinterpret_cast<void *>(Hook_ExtTextOutW),
-                           reinterpret_cast<void **>(&g_ExtTextOutW)) != FALSE;
-  ok &= Wh_SetFunctionHook(reinterpret_cast<void *>(GetProcAddress(gdi32, "TextOutW")),
-                           reinterpret_cast<void *>(Hook_TextOutW),
-                           reinterpret_cast<void **>(&g_TextOutW)) != FALSE;
-  ok &= Wh_SetFunctionHook(reinterpret_cast<void *>(GetProcAddress(user32, "DrawTextW")),
-                           reinterpret_cast<void *>(Hook_DrawTextW),
-                           reinterpret_cast<void **>(&g_DrawTextW)) != FALSE;
-  ok &= Wh_SetFunctionHook(reinterpret_cast<void *>(GetProcAddress(user32, "DrawTextExW")),
-                           reinterpret_cast<void *>(Hook_DrawTextExW),
-                           reinterpret_cast<void **>(&g_DrawTextExW)) != FALSE;
-  BOOL applied = Wh_ApplyHookOperations();
-  Wh_Log(L"Control Center button glyph hooks: queued %d, applied %d", ok, applied);
+  HANDLE thread = CreateThread(nullptr, 0, OverlayThread, nullptr, 0, nullptr);
+  if (thread)
+    CloseHandle(thread);
 }

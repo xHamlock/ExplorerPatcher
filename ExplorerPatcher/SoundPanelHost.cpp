@@ -228,9 +228,11 @@ DWORD WINAPI ExplorerThread(LPVOID) {
     std::unordered_map<DWORD, DWORD> hosts;
     EnumContext ctx{&hosts, &known};
     EnumWindows(EnumWindowsProc, reinterpret_cast<LPARAM>(&ctx));
+    bool allInjected = !hosts.empty();
     for (auto &host : hosts) {
       if (HostInjected(host.first))
         continue;
+      allInjected = false;
       int &tries = attempts[host.first];
       if (tries >= 3)
         continue;
@@ -248,7 +250,8 @@ DWORD WINAPI ExplorerThread(LPVOID) {
         ++it;
       }
     }
-    Sleep(700);
+    // Fast while a ShellHost still waits for injection, relaxed once everything is in place.
+    Sleep(allInjected ? 3000 : 700);
   }
 }
 

@@ -59,7 +59,7 @@ DWORD g_logBytes = 0;
 
 void LogInitLocked() {
   g_logInit = true;
-  DWORD enabled = 1;
+  DWORD enabled = 0; // set the DWORD DebugLog = 1 under HKCU\Software\ExplorerPatcher\SoundPanel
   ReadDword(kSettingsKey, L"DebugLog", &enabled);
   g_logEnabled = enabled != 0;
   if (!g_logEnabled || DataDir().empty())

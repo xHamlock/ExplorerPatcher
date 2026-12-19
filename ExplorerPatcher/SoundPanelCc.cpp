@@ -1,31 +1,32 @@
 // The Control Center ("Settings") button of the Windows 10 style taskbar is a native explorer.exe
 // window (class "ControlCenterButton") whose gear is not drawn through any API that can be
 // substituted reliably. Instead, a small click-through layered window is kept exactly on top of
-// the button and paints the Windows 11 style network + volume glyphs; the native button below
-// still receives every click. x64 only, explorer.exe only.
+// the button and paints a Windows 10 style volume icon (it follows the master volume and mute
+// state); the native button below still receives every click. x64 only, explorer.exe only.
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#include <winsock2.h>
-#include <ws2tcpip.h>
 #include <windows.h>
-#include <iphlpapi.h>
+#include <endpointvolume.h>
+#include <mmdeviceapi.h>
 
 #include <algorithm>
-#include <vector>
 
 #include "SoundPanel.h"
 #include "windhawk_utils.h"
 
-#pragma comment(lib, "iphlpapi.lib")
+#pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "gdi32.lib")
 #pragma comment(lib, "user32.lib")
 
 namespace {
 
-constexpr WCHAR kWifi = 0xE701;
-constexpr WCHAR kEthernet = 0xE839;
-constexpr WCHAR kVolume = 0xE767;
+// Segoe MDL2 Assets: the font of the Windows 10 tray icons.
+constexpr WCHAR kMute = 0xE74F;
+constexpr WCHAR kVolume0 = 0xE992;
+constexpr WCHAR kVolume1 = 0xE993;
+constexpr WCHAR kVolume2 = 0xE994;
+constexpr WCHAR kVolume3 = 0xE995;
 const WCHAR kClass[] = L"ExplorerPatcherSoundPanelCcOverlay";
 constexpr UINT_PTR kTimer = 1;
 
@@ -35,35 +36,45 @@ HWND g_button = nullptr;
 RECT g_rect{};
 COLORREF g_bg = RGB(32, 32, 32);
 bool g_hover = false, g_pressed = false;
-WCHAR g_network = kEthernet;
+WCHAR g_glyph = kVolume3;
 HFONT g_font = nullptr;
 int g_fontSize = 0;
 LONG g_logged = 0;
-ULONGLONG g_networkChecked = 0, g_colorSampled = 0;
+ULONGLONG g_volumeChecked = 0, g_colorSampled = 0;
 
-bool IsWifiOnly() {
-  ULONG size = 16 * 1024;
-  std::vector<BYTE> buffer(size);
-  auto *adapters = reinterpret_cast<IP_ADAPTER_ADDRESSES *>(buffer.data());
-  const ULONG flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
-  ULONG result = GetAdaptersAddresses(AF_UNSPEC, flags, nullptr, adapters, &size);
-  if (result == ERROR_BUFFER_OVERFLOW) {
-    buffer.resize(size);
-    adapters = reinterpret_cast<IP_ADAPTER_ADDRESSES *>(buffer.data());
-    result = GetAdaptersAddresses(AF_UNSPEC, flags, nullptr, adapters, &size);
+WCHAR CurrentVolumeGlyph() {
+  WCHAR glyph = kVolume3;
+  IMMDeviceEnumerator *enumerator = nullptr;
+  IMMDevice *device = nullptr;
+  IAudioEndpointVolume *volume = nullptr;
+  if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER,
+                                 __uuidof(IMMDeviceEnumerator),
+                                 reinterpret_cast<void **>(&enumerator))) &&
+      SUCCEEDED(enumerator->GetDefaultAudioEndpoint(eRender, eMultimedia, &device)) &&
+      SUCCEEDED(device->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_INPROC_SERVER, nullptr,
+                                 reinterpret_cast<void **>(&volume)))) {
+    BOOL muted = FALSE;
+    float level = 1.0f;
+    volume->GetMute(&muted);
+    volume->GetMasterVolumeLevelScalar(&level);
+    if (muted)
+      glyph = kMute;
+    else if (level <= 0.005f)
+      glyph = kVolume0;
+    else if (level < 0.34f)
+      glyph = kVolume1;
+    else if (level < 0.67f)
+      glyph = kVolume2;
+    else
+      glyph = kVolume3;
   }
-  if (result != NO_ERROR)
-    return false;
-  bool wifi = false, ethernet = false;
-  for (auto *a = adapters; a; a = a->Next) {
-    if (a->OperStatus != IfOperStatusUp)
-      continue;
-    if (a->IfType == IF_TYPE_IEEE80211)
-      wifi = true;
-    else if (a->IfType == IF_TYPE_ETHERNET_CSMACD)
-      ethernet = true;
-  }
-  return wifi && !ethernet;
+  if (volume)
+    volume->Release();
+  if (device)
+    device->Release();
+  if (enumerator)
+    enumerator->Release();
+  return glyph;
 }
 
 BOOL CALLBACK FindButtonProc(HWND window, LPARAM param) {
@@ -123,10 +134,7 @@ void Paint(HWND window) {
     FillRect(dc, &rc, brush);
     DeleteObject(brush);
   }
-  int width = rc.right - rc.left;
-  int half = width / 2;
-  // Each glyph gets its own half of the button, so they can never overlap.
-  int size = std::clamp(half - 2, 9, 16);
+  int size = MulDiv(16, static_cast<int>(GetDpiForWindow(window)), 96);
   if (!g_font || g_fontSize != size) {
     if (g_font)
       DeleteObject(g_font);
@@ -135,20 +143,15 @@ void Paint(HWND window) {
     lf.lfWeight = FW_NORMAL;
     lf.lfQuality = ANTIALIASED_QUALITY;
     lf.lfCharSet = DEFAULT_CHARSET;
-    wcscpy_s(lf.lfFaceName, L"Segoe Fluent Icons");
+    wcscpy_s(lf.lfFaceName, L"Segoe MDL2 Assets");
     g_font = CreateFontIndirectW(&lf);
     g_fontSize = size;
   }
   HGDIOBJ old = g_font ? SelectObject(dc, g_font) : nullptr;
   SetBkMode(dc, TRANSPARENT);
   SetTextColor(dc, text);
-  const UINT flags = DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP;
-  RECT leftHalf{rc.left, rc.top, rc.left + half, rc.bottom};
-  RECT rightHalf{rc.left + half, rc.top, rc.right, rc.bottom};
-  WCHAR network[2] = {g_network, 0};
-  WCHAR volume[2] = {kVolume, 0};
-  DrawTextW(dc, network, 1, &leftHalf, flags);
-  DrawTextW(dc, volume, 1, &rightHalf, flags);
+  WCHAR glyph[2] = {g_glyph, 0};
+  DrawTextW(dc, glyph, 1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP);
   if (old)
     SelectObject(dc, old);
   EndPaint(window, &ps);
@@ -192,11 +195,11 @@ void Tick() {
       }
     }
   }
-  if (!g_networkChecked || now - g_networkChecked > 5000) {
-    g_networkChecked = now;
-    WCHAR network = IsWifiOnly() ? kWifi : kEthernet;
-    if (network != g_network) {
-      g_network = network;
+  if (!g_volumeChecked || now - g_volumeChecked > 400) {
+    g_volumeChecked = now;
+    WCHAR glyph = CurrentVolumeGlyph();
+    if (glyph != g_glyph) {
+      g_glyph = glyph;
       changed = true;
     }
   }
@@ -229,6 +232,7 @@ LRESULT CALLBACK OverlayProc(HWND window, UINT message, WPARAM wParam, LPARAM lP
 }
 
 DWORD WINAPI OverlayThread(LPVOID) {
+  CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   HINSTANCE instance = GetModuleHandleW(nullptr);
   WNDCLASSEXW wc{sizeof(wc)};
   wc.lpfnWndProc = OverlayProc;

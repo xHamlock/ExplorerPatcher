@@ -782,6 +782,9 @@
 ;b %R:2508%
 "HideSoundButton"=dword:00000000
 [HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
+;b %R:2510%
+"HeaderOutputPicker"=dword:00000001
+[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
 ;c 2 %R:2433%
 ;x 0 %R:2434%
 ;x 1 %R:2435%

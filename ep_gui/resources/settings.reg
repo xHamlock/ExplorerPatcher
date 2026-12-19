@@ -735,6 +735,9 @@
 [HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
 ;b %R:2415%
 "MiddleClickMute"=dword:00000000
+[HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
+;b %R:2509%
+"CcButtonIcon"=dword:00000001
 ;t %R:2404%
 [HKEY_CURRENT_USER\Software\ExplorerPatcher\SoundPanel]
 ;c 4 %R:2416%

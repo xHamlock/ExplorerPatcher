@@ -180,6 +180,14 @@ BOOL TaskbarCenter_GetClientRectHook(HWND hWnd, LPRECT lpRect)
 						hTrayButton = nullptr;
 					}
 				}
+				if (TaskbarCenter_ShouldStartBeCentered(dwSetting))
+				{
+					// Leave a little room between the Start/search/task view block and the first app.
+					UINT dpiGap = GetDpiForWindow(hWnd);
+					long dwGap = MulDiv(8, dpiGap ? dpiGap : 96, 96);
+					if (bIsTaskbarHorizontal) rcStart.right += dwGap;
+					else rcStart.bottom += dwGap;
+				}
 			}
 			RECT rc;
 			GetWindowRect(hWnd, &rc);

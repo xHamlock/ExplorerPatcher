@@ -116,6 +116,24 @@ HRESULT TaskbarCenter_Center(HWND hWnd, HWND hWndTaskbar, RECT rc, BOOL bIsTaskb
 	return hr;
 }
 
+// Gap (pixels at 96 DPI, may be negative) between the Start/search block and the first app.
+// Chosen in the EP settings window: HKCU\Software\ExplorerPatcher\SoundPanel\TaskbarGap (index).
+static long TaskbarCenter_GapAt96Dpi()
+{
+	static const long kTable[] = { -6, -4, -2, 0, 2, 4, 8 };
+	static ULONGLONG ullLastRead = 0;
+	static long lCached = -2;
+	ULONGLONG ullNow = GetTickCount64();
+	if (!ullLastRead || ullNow - ullLastRead > 2000)
+	{
+		ullLastRead = ullNow;
+		DWORD dwIndex = 2, dwSize = sizeof(dwIndex);
+		RegGetValueW(HKEY_CURRENT_USER, L"Software\\ExplorerPatcher\\SoundPanel", L"TaskbarGap", RRF_RT_REG_DWORD, nullptr, &dwIndex, &dwSize);
+		lCached = dwIndex < ARRAYSIZE(kTable) ? kTable[dwIndex] : -2;
+	}
+	return lCached;
+}
+
 BOOL TaskbarCenter_GetClientRectHook(HWND hWnd, LPRECT lpRect)
 {
 	BOOL bWasCalled = FALSE;
@@ -184,7 +202,7 @@ BOOL TaskbarCenter_GetClientRectHook(HWND hWnd, LPRECT lpRect)
 				{
 					// Leave a little room between the Start/search/task view block and the first app.
 					UINT dpiGap = GetDpiForWindow(hWnd);
-					long dwGap = MulDiv(8, dpiGap ? dpiGap : 96, 96);
+					long dwGap = MulDiv(TaskbarCenter_GapAt96Dpi(), dpiGap ? dpiGap : 96, 96);
 					if (bIsTaskbarHorizontal) rcStart.right += dwGap;
 					else rcStart.bottom += dwGap;
 				}

@@ -8474,15 +8474,15 @@ class QuickPage {
       Wh_Log(L"Output device selection: %08X", error);
     }
   }
-  void HeaderOutputPicker(C::Grid const &row) {
+  void CreateOutputPicker() {
     outputButton_ = C::Button();
     outputButton_.Height(32);
     outputButton_.MinHeight(32);
     outputButton_.MinWidth(0);
     outputButton_.Padding({7, 0, 7, 0});
-    outputButton_.Margin({-4, 0, 8, 0});
+    outputButton_.Margin({12, 0, 0, 0});
     outputButton_.VerticalAlignment(X::VerticalAlignment::Center);
-    outputButton_.HorizontalAlignment(X::HorizontalAlignment::Stretch);
+    outputButton_.HorizontalAlignment(X::HorizontalAlignment::Left);
     outputButton_.HorizontalContentAlignment(X::HorizontalAlignment::Stretch);
     outputButton_.VerticalContentAlignment(X::VerticalAlignment::Center);
     X::Automation::AutomationProperties::SetName(
@@ -8509,7 +8509,7 @@ class QuickPage {
     outputButton_.Content(content);
 
     outputFlyout_ = C::Flyout();
-    outputFlyout_.Placement(P::FlyoutPlacementMode::Bottom);
+    outputFlyout_.Placement(P::FlyoutPlacementMode::Top);
     outputButton_.Flyout(outputFlyout_);
     auto presenterStyle = X::Style(winrt::xaml_typename<C::FlyoutPresenter>());
     presenterStyle.Setters().Append(
@@ -8523,7 +8523,7 @@ class QuickPage {
     outputList_ = C::ListView();
     outputList_.SelectionMode(C::ListViewSelectionMode::Single);
     outputList_.IsItemClickEnabled(true);
-    outputList_.MaxHeight(300);
+    outputList_.MaxHeight(220);
     C::ScrollViewer::SetHorizontalScrollBarVisibility(outputList_, C::ScrollBarVisibility::Disabled);
     outputFlyout_.Content(outputList_);
     Keep(outputFlyout_.Opening(winrt::auto_revoke, [this](auto &&, auto &&) {
@@ -8537,13 +8537,6 @@ class QuickPage {
     Keep(outputList_.ItemClick(
         winrt::auto_revoke,
         [this](auto &&, C::ItemClickEventArgs const &args) { ChooseHeaderOutput(args); }));
-
-    // Replace the "Settings" title: it stays in the tree but collapsed.
-    if (title_)
-      title_.Visibility(X::Visibility::Collapsed);
-    C::Grid::SetColumn(outputButton_, 0);
-    C::Grid::SetColumnSpan(outputButton_, 2);
-    row.Children().Append(outputButton_);
 
     outputSignature_.clear();
     outputOpen_ = false;
@@ -8617,8 +8610,6 @@ class QuickPage {
     NightButton();
     shortcutButtons_.clear();
     visibleShortcuts_.clear();
-    if (settings_.headerOutputPicker)
-      HeaderOutputPicker(row);
     settingsRow_ = row;
     return row;
   }
@@ -9736,6 +9727,37 @@ class QuickPage {
           } catch (...) {
           }
         });
+      }
+      if (settings_.headerOutputPicker) {
+        if (!outputButton_) {
+          CreateOutputPicker();
+          auto right = Named(footer, L"RightFooter");
+          int gridRow = right ? C::Grid::GetRow(right) : 0;
+          int span = std::max<int>(1, int(footer.ColumnDefinitions().Size()));
+          outputButton_.HorizontalAlignment(X::HorizontalAlignment::Left);
+          outputButton_.VerticalAlignment(X::VerticalAlignment::Center);
+          C::Grid::SetRow(outputButton_, gridRow);
+          C::Grid::SetColumn(outputButton_, 0);
+          C::Grid::SetColumnSpan(outputButton_, span);
+          footer.Children().Append(outputButton_);
+          auto weakFooter = winrt::make_weak(footer);
+          auto picker = outputButton_;
+          journal_.undo.push_back([weakFooter, picker] {
+            try {
+              if (auto f = weakFooter.get()) {
+                uint32_t i = 0;
+                if (f.Children().IndexOf(picker, i))
+                  f.Children().RemoveAt(i);
+              }
+            } catch (...) {
+            }
+          });
+        }
+        // Stay clear of the Sound button (or the gear when that one is hidden).
+        double soundLeft = double(bounds.X) - 4;
+        if (l2.Visibility() == X::Visibility::Visible)
+          soundLeft -= l2.ActualWidth();
+        outputButton_.MaxWidth(std::clamp(soundLeft - 8 - 12, 80., 240.));
       }
       // Right edge of the button 4 DIP before the left edge of the gear.
       l2.Margin({0, 0, std::max(0., footer.ActualWidth() - bounds.X + 4), 0});

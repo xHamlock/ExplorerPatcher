@@ -47,6 +47,28 @@ LSTATUS SetPolicy(HKEY hKey, LPCWSTR wszPolicyPath, LPCWSTR wszPolicyName, DWORD
     return ERROR_SUCCESS;
 }
 
+LSTATUS SetElevatedDword(HKEY hKey, LPCWSTR wszPath, LPCWSTR wszName, DWORD dwVal)
+{
+    WCHAR wszExe[MAX_PATH];
+    GetSystemDirectoryW(wszExe, MAX_PATH);
+    wcscat_s(wszExe, MAX_PATH, L"\\reg.exe");
+    WCHAR wszArguments[MAX_PATH];
+    swprintf_s(wszArguments, MAX_PATH, L"ADD \"%s\\%s\" /V %s /T REG_DWORD /D %d /F", (hKey == HKEY_LOCAL_MACHINE ? L"HKLM" : L"HKCU"), wszPath, wszName, dwVal);
+    SHELLEXECUTEINFOW ShExecInfo = { 0 };
+    ShExecInfo.cbSize = sizeof(ShExecInfo);
+    ShExecInfo.fMask = SEE_MASK_NOCLOSEPROCESS;
+    ShExecInfo.lpVerb = L"runas";
+    ShExecInfo.lpFile = wszExe;
+    ShExecInfo.lpParameters = wszArguments;
+    ShExecInfo.nShow = SW_HIDE;
+    if (ShellExecuteExW(&ShExecInfo) && ShExecInfo.hProcess)
+    {
+        WaitForSingleObject(ShExecInfo.hProcess, INFINITE);
+        CloseHandle(ShExecInfo.hProcess);
+    }
+    return ERROR_SUCCESS;
+}
+
 int GUI_DeleteWeatherFolder()
 {
     WCHAR wszWorkFolder[MAX_PATH + 1];
@@ -416,6 +438,11 @@ LSTATUS GUI_Internal_RegSetValueExW(
     {
         return SetPolicy(HKEY_CURRENT_USER, L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer", L"NoStartMenuMorePrograms", *(DWORD*)lpData);
     }
+    else if (!wcscmp(lpValueName, L"Virtualized_" _T(EP_CLSID) L"_HideLockOption"))
+    {
+        // Machine-wide Windows switch behind "Power options > Choose what the power buttons do > Lock".
+        return SetElevatedDword(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FlyoutMenuSettings", L"ShowLockOption", *(DWORD*)lpData ? 0 : 1);
+    }
     else if (!wcscmp(lpValueName, L"Virtualized_" _T(EP_CLSID) L"_DisableRoundedCorners"))
     {
         return RegisterDWMService(*(DWORD*)lpData, 0);
@@ -664,6 +691,24 @@ LSTATUS GUI_Internal_RegQueryValueExW(
     else if (!wcscmp(lpValueName, L"Virtualized_" _T(EP_CLSID) L"_NoStartMenuMorePrograms"))
     {
         return RegGetValueW(HKEY_CURRENT_USER, L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer", L"NoStartMenuMorePrograms", RRF_RT_DWORD, NULL, lpData, lpcbData);
+    }
+    else if (!wcscmp(lpValueName, L"Virtualized_" _T(EP_CLSID) L"_HideLockOption"))
+    {
+        DWORD dwShowLock = 1, dwShowLockSize = sizeof(DWORD);
+        RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FlyoutMenuSettings", L"ShowLockOption", RRF_RT_DWORD, NULL, &dwShowLock, &dwShowLockSize);
+        if (lpData && lpcbData && *lpcbData >= sizeof(DWORD))
+        {
+            *(DWORD*)lpData = dwShowLock ? 0 : 1;
+        }
+        if (lpType)
+        {
+            *lpType = REG_DWORD;
+        }
+        if (lpcbData)
+        {
+            *lpcbData = sizeof(DWORD);
+        }
+        return ERROR_SUCCESS;
     }
     else if (!wcscmp(lpValueName, L"Virtualized_" _T(EP_CLSID) L"_DisableRoundedCorners"))
     {

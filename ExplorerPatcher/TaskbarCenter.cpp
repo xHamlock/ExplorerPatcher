@@ -1,4 +1,6 @@
 #include "TaskbarCenter.h"
+#include <shlobj.h>
+#include <cstdarg>
 
 #include "../ep_weather_host/ep_weather_host_h.h"
 #include <intrin.h>
@@ -116,6 +118,50 @@ HRESULT TaskbarCenter_Center(HWND hWnd, HWND hWndTaskbar, RECT rc, BOOL bIsTaskb
 	return hr;
 }
 
+// Optional diagnostics: HKCU\Software\ExplorerPatcher\SoundPanel\DebugLog = 1 writes the layout of the
+// Start/search block to %LOCALAPPDATA%\ExplorerPatcher\SoundPanel\taskbar_layout.txt.
+static void TaskbarCenter_Trace(const wchar_t* fmt, ...)
+{
+	static ULONGLONG ullLastCheck = 0;
+	static DWORD dwEnabled = 0;
+	ULONGLONG ullNow = GetTickCount64();
+	if (!ullLastCheck || ullNow - ullLastCheck > 3000)
+	{
+		ullLastCheck = ullNow;
+		DWORD dwSize = sizeof(DWORD);
+		dwEnabled = 0;
+		RegGetValueW(HKEY_CURRENT_USER, L"Software\\ExplorerPatcher\\SoundPanel", L"DebugLog", RRF_RT_REG_DWORD, nullptr, &dwEnabled, &dwSize);
+	}
+	if (!dwEnabled) return;
+	WCHAR wszText[400];
+	va_list args;
+	va_start(args, fmt);
+	_vsnwprintf_s(wszText, ARRAYSIZE(wszText), _TRUNCATE, fmt, args);
+	va_end(args);
+	PWSTR pwszLocal = nullptr;
+	if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &pwszLocal)) || !pwszLocal) return;
+	WCHAR wszDir[MAX_PATH];
+	swprintf_s(wszDir, L"%s\\ExplorerPatcher\\SoundPanel", pwszLocal);
+	CoTaskMemFree(pwszLocal);
+	SHCreateDirectoryExW(nullptr, wszDir, nullptr);
+	WCHAR wszFile[MAX_PATH];
+	swprintf_s(wszFile, L"%s\\taskbar_layout.txt", wszDir);
+	HANDLE hFile = CreateFileW(wszFile, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+	if (hFile == INVALID_HANDLE_VALUE) return;
+	if (GetFileSize(hFile, nullptr) < 1048576)
+	{
+		SYSTEMTIME st;
+		GetLocalTime(&st);
+		WCHAR wszLine[480];
+		int n = swprintf_s(wszLine, L"%02u:%02u:%02u.%03u %s\r\n", st.wHour, st.wMinute, st.wSecond, st.wMilliseconds, wszText);
+		char szUtf8[1024];
+		int cb = n > 0 ? WideCharToMultiByte(CP_UTF8, 0, wszLine, n, szUtf8, sizeof(szUtf8), nullptr, nullptr) : 0;
+		DWORD dwWritten = 0;
+		if (cb > 0) WriteFile(hFile, szUtf8, (DWORD)cb, &dwWritten, nullptr);
+	}
+	CloseHandle(hFile);
+}
+
 // Gap (pixels at 96 DPI, may be negative) between the Start/search block and the first app.
 // Chosen in the EP settings window: HKCU\Software\ExplorerPatcher\SoundPanel\TaskbarGap (index).
 static long TaskbarCenter_GapAt96Dpi()
@@ -205,6 +251,27 @@ BOOL TaskbarCenter_GetClientRectHook(HWND hWnd, LPRECT lpRect)
 					long dwGap = MulDiv(TaskbarCenter_GapAt96Dpi(), dpiGap ? dpiGap : 96, 96);
 					if (bIsTaskbarHorizontal) rcStart.right += dwGap;
 					else rcStart.bottom += dwGap;
+				}
+				{
+					static LONG lLastBlock = -1;
+					LONG lBlock = bIsTaskbarHorizontal ? rcStart.right : rcStart.bottom;
+					if (lBlock != lLastBlock)
+					{
+						TaskbarCenter_Trace(L"left block %ld -> %ld", lLastBlock, lBlock);
+						HWND hChild = nullptr;
+						while ((hChild = FindWindowExW(hWndTaskbar, hChild, nullptr, nullptr)))
+						{
+							WCHAR wszClass[64] = L"";
+							GetClassNameW(hChild, wszClass, ARRAYSIZE(wszClass));
+							if (!wcscmp(wszClass, L"TrayButton") || !wcscmp(wszClass, L"TrayDummySearchControl") || !wcscmp(wszClass, L"Start") || !wcscmp(wszClass, L"ControlCenterButton"))
+							{
+								RECT rcChild;
+								GetWindowRect(hChild, &rcChild);
+								TaskbarCenter_Trace(L"  %s hwnd=%p visible=%d width=%ld", wszClass, hChild, IsWindowVisible(hChild) ? 1 : 0, rcChild.right - rcChild.left);
+							}
+						}
+						lLastBlock = lBlock;
+					}
 				}
 			}
 			RECT rc;

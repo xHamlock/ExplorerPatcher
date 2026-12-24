@@ -138,11 +138,10 @@ static void TaskbarCenter_Trace(const wchar_t* fmt, ...)
 	va_start(args, fmt);
 	_vsnwprintf_s(wszText, ARRAYSIZE(wszText), _TRUNCATE, fmt, args);
 	va_end(args);
-	PWSTR pwszLocal = nullptr;
-	if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &pwszLocal)) || !pwszLocal) return;
+	WCHAR wszLocal[MAX_PATH];
+	if (FAILED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, SHGFP_TYPE_CURRENT, wszLocal))) return;
 	WCHAR wszDir[MAX_PATH];
-	swprintf_s(wszDir, L"%s\\ExplorerPatcher\\SoundPanel", pwszLocal);
-	CoTaskMemFree(pwszLocal);
+	swprintf_s(wszDir, L"%s\\ExplorerPatcher\\SoundPanel", wszLocal);
 	SHCreateDirectoryExW(nullptr, wszDir, nullptr);
 	WCHAR wszFile[MAX_PATH];
 	swprintf_s(wszFile, L"%s\\taskbar_layout.txt", wszDir);

@@ -161,6 +161,84 @@ static void TaskbarCenter_Trace(const wchar_t* fmt, ...)
 	CloseHandle(hFile);
 }
 
+// The apps can end up under the search button when the buttons on the left change (visibility or
+// width) without the task list being asked to lay itself out again; opening an app fixes it, because
+// that triggers a layout. This watcher notices the mismatch and asks the taskbar for a layout, the
+// same way FixUpCenteredTaskbar does.
+static volatile LONG g_lBlockSignature = 0;
+static volatile HWND g_hWndWatchedTaskbar = nullptr;
+
+static LONG TaskbarCenter_BlockSignature(HWND hWndTaskbar)
+{
+	ULONG ulHash = 2166136261u;
+	HWND hChild = nullptr;
+	while ((hChild = FindWindowExW(hWndTaskbar, hChild, nullptr, nullptr)))
+	{
+		WCHAR wszClass[64] = L"";
+		if (!GetClassNameW(hChild, wszClass, ARRAYSIZE(wszClass))) continue;
+		if (wcscmp(wszClass, L"TrayButton") && wcscmp(wszClass, L"Start") && wcscmp(wszClass, L"TrayDummySearchControl")) continue;
+		if (!IsWindowVisible(hChild)) continue;
+		RECT rcChild;
+		GetWindowRect(hChild, &rcChild);
+		ulHash = (ulHash ^ (ULONG)(rcChild.right - rcChild.left)) * 16777619u;
+		ulHash = (ulHash ^ (ULONG)(rcChild.bottom - rcChild.top)) * 16777619u;
+	}
+	return (LONG)ulHash;
+}
+
+static DWORD WINAPI TaskbarCenter_Watcher(LPVOID)
+{
+	LONG lPending = 0;
+	int nStable = 0;
+	int nAttempts = 0;
+	for (;;)
+	{
+		Sleep(500);
+		HWND hTaskbar = g_hWndWatchedTaskbar;
+		if (!hTaskbar || !IsWindow(hTaskbar)) continue;
+		LONG lNow = TaskbarCenter_BlockSignature(hTaskbar);
+		LONG lUsed = g_lBlockSignature;
+		if (lNow == lUsed)
+		{
+			nStable = 0;
+			nAttempts = 0;
+			lPending = 0;
+			continue;
+		}
+		if (lNow != lPending)
+		{
+			// Still changing: wait until it holds still for two checks.
+			lPending = lNow;
+			nStable = 1;
+			nAttempts = 0;
+			continue;
+		}
+		if (++nStable >= 2 && nAttempts < 3)
+		{
+			++nAttempts;
+			nStable = 0;
+			TaskbarCenter_Trace(L"layout out of date (used %08X, now %08X): refreshing, attempt %d", (unsigned)lUsed, (unsigned)lNow, nAttempts);
+			PostMessageW(hTaskbar, WM_DWMCOMPOSITIONCHANGED, 0, 0); // same trigger as FixUpCenteredTaskbar
+		}
+	}
+	return 0;
+}
+
+static void TaskbarCenter_RememberLayout(HWND hWndTaskbar)
+{
+	WCHAR wszClass[64] = L"";
+	GetClassNameW(hWndTaskbar, wszClass, ARRAYSIZE(wszClass));
+	if (wcscmp(wszClass, L"Shell_TrayWnd")) return; // primary taskbar only
+	g_hWndWatchedTaskbar = hWndTaskbar;
+	InterlockedExchange(&g_lBlockSignature, TaskbarCenter_BlockSignature(hWndTaskbar));
+	static LONG s_lWatcherStarted = 0;
+	if (!InterlockedExchange(&s_lWatcherStarted, 1))
+	{
+		HANDLE hThread = CreateThread(nullptr, 0, TaskbarCenter_Watcher, nullptr, 0, nullptr);
+		if (hThread) CloseHandle(hThread);
+	}
+}
+
 // Gap (pixels at 96 DPI, may be negative) between the Start/search block and the first app.
 // Chosen in the EP settings window: HKCU\Software\ExplorerPatcher\SoundPanel\TaskbarGap (index).
 static long TaskbarCenter_GapAt96Dpi()
@@ -251,6 +329,7 @@ BOOL TaskbarCenter_GetClientRectHook(HWND hWnd, LPRECT lpRect)
 					if (bIsTaskbarHorizontal) rcStart.right += dwGap;
 					else rcStart.bottom += dwGap;
 				}
+				TaskbarCenter_RememberLayout(hWndTaskbar);
 				{
 					static LONG lLastBlock = -1;
 					LONG lBlock = bIsTaskbarHorizontal ? rcStart.right : rcStart.bottom;
